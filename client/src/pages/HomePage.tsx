@@ -3,6 +3,10 @@ import { authClient } from "../lib/auth-client";
 function HomePage() {
   const { data: session, isPending } = authClient.useSession();
 
+  async function handleSignOut() {
+    await authClient.signOut();
+  }
+
   return (
     <main className="mx-auto max-w-2xl p-8">
       <h1 className="text-3xl font-bold">SyncPad</h1>
@@ -13,7 +17,7 @@ function HomePage() {
           <p>Welcome, {session.user.name}!</p>
           <button
             className="mt-4 rounded bg-slate-900 px-4 py-2 text-white"
-            onClick={() => void authClient.signOut()}
+            onClick={handleSignOut}
           >
             Sign out
           </button>
