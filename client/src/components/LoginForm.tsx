@@ -1,5 +1,5 @@
 import { useState, type SubmitEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { authClient } from "../lib/auth-client";
 
 function LoginForm() {
@@ -7,6 +7,7 @@ function LoginForm() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -19,7 +20,7 @@ function LoginForm() {
       });
       if (result.error)
         setError(result.error.message || "Something went wrong.");
-      else navigate("/");
+      else navigate(searchParams.get("returnTo") || "/");
     } catch {
       setError("Could not reach the server. Please try again.");
     } finally {

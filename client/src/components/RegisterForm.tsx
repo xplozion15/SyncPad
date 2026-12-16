@@ -1,5 +1,5 @@
 import { useState, type SubmitEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { authClient } from "../lib/auth-client";
 
 function RegisterForm() {
@@ -12,6 +12,7 @@ function RegisterForm() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -26,7 +27,7 @@ function RegisterForm() {
       });
       if (result.error)
         setError(result.error.message || "Something went wrong.");
-      else navigate("/");
+      else navigate(searchParams.get("returnTo") || "/");
     } catch {
       setError("Could not reach the server. Please try again.");
     } finally {
@@ -104,7 +105,7 @@ function RegisterForm() {
         </button>
       </form>
       <p className="mt-4">
-        <Link className="underline" to="/sign-in">
+        <Link className="underline" to={`/sign-in${window.location.search}`}>
           Already have an account? Sign in
         </Link>
       </p>
