@@ -1,9 +1,11 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { toNodeHandler } from "better-auth/node";
-import { auth } from "./features/auth/auth.js";
-import { createRoom, getRoom, unlockRoom, updateDocument } from "./features/rooms/rooms.js";
+import { createServer } from "node:http";
+import { WebSocketServer } from "ws";
+import { authRouter } from "./features/auth/routes.js";
+import { roomsRouter } from "./features/rooms/routes.js";
+import { hocuspocus } from "./features/rooms/collaboration.js";
 
 const app = express();
 app.use(
@@ -12,17 +14,28 @@ app.use(
     credentials: true,
   }),
 );
-app.all("/api/auth/*splat", toNodeHandler(auth));
 app.use(express.json());
-app.post("/api/rooms", createRoom);
-app.get("/api/rooms/:roomId", getRoom);
-app.post("/api/rooms/:roomId/access", unlockRoom);
-app.patch("/api/rooms/:roomId/document", updateDocument);
+app.use("/api/auth", authRouter);
+app.use("/api/rooms", roomsRouter);
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
+const httpServer = createServer(app);
+const webSocketServer = new WebSocketServer({ noServer: true });
+
+httpServer.on("upgrade", (request, socket, head) => {
+  const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
+  if (url.pathname !== "/collaboration") {
+    socket.destroy();
+    return;
+  }
+  webSocketServer.handleUpgrade(request, socket, head, (websocket) => {
+    hocuspocus.handleConnection(websocket, request as unknown as Request);
+  });
+});
+
 const port = Number(process.env.PORT) || 3000;
-app.listen(port, () => {
+httpServer.listen(port, () => {
   console.log(`Server listening on http://localhost:${port}`);
 });

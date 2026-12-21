@@ -31,10 +31,14 @@ function unlockRoom(roomId: string, password: string) {
   });
 }
 
-function saveDocument(roomId: string, document: Record<string, unknown>, password?: string) {
-  return roomRequest<void>(`/api/rooms/${roomId}/document`, {
-    method: "PATCH",
-    body: JSON.stringify({ document, password }),
+function getCollaborationToken(
+  roomId: string,
+  identity: { name: string; color: string },
+  password?: string,
+) {
+  return roomRequest<{ token: string }>(`/api/rooms/${roomId}/collaboration-token`, {
+    method: "POST",
+    body: JSON.stringify({ identity, password }),
   });
 }
 
@@ -45,5 +49,5 @@ function createRoom(title: string, password?: string) {
   });
 }
 
-export { createRoom, getRoom, saveDocument, unlockRoom };
+export { createRoom, getCollaborationToken, getRoom, unlockRoom };
 export type { RoomDetails };

@@ -9,6 +9,6 @@ if (!connectionString) {
 }
 
 const adapter = new PrismaPg({ connectionString });
-const database = new PrismaClient({ adapter });
+const prisma = new PrismaClient({ adapter });
 
-export { database };
+export { prisma };

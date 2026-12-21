@@ -1,27 +1,80 @@
+import Collaboration from "@tiptap/extension-collaboration";
+import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import Link from "@tiptap/extension-link";
 import StarterKit from "@tiptap/starter-kit";
+import { HocuspocusProvider } from "@hocuspocus/provider";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { JSONContent } from "@tiptap/react";
-import { useEffect, useRef } from "react";
-import { saveDocument } from "../lib/rooms";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as Y from "yjs";
+import { getCollaborationToken } from "../lib/rooms";
 
-type RoomEditorProps = { roomId: string; document: JSONContent; password?: string };
+type RoomEditorProps = {
+  roomId: string;
+  document: JSONContent;
+  password?: string;
+  userName?: string;
+};
 
-function RoomEditor({ roomId, document, password }: RoomEditorProps) {
-  const saveTimer = useRef<number | undefined>(undefined);
+const cursorColors = ["#e11d48", "#7c3aed", "#2563eb", "#0891b2", "#059669", "#d97706"];
+
+function websocketUrl() {
+  const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000";
+  if (import.meta.env.VITE_HOCUSPOCUS_URL) return import.meta.env.VITE_HOCUSPOCUS_URL;
+  return `${apiUrl.replace(/^http/, "ws")}/collaboration`;
+}
+
+function anonymousIdentity() {
+  const number = Math.floor(Math.random() * 9_000 + 1_000);
+  return {
+    name: `Guest ${number}`,
+    color: cursorColors[Math.floor(Math.random() * cursorColors.length)],
+  };
+}
+
+function RoomEditor({ roomId, document, password, userName }: RoomEditorProps) {
+  const passwordRef = useRef(password);
+  const [synced, setSynced] = useState(false);
+  const [status, setStatus] = useState("Connecting…");
+  const identity = useMemo(
+    () => ({ ...anonymousIdentity(), ...(userName ? { name: userName } : {}) }),
+    [roomId, userName],
+  );
+  const ydoc = useMemo(() => new Y.Doc(), [roomId]);
+  const provider = useMemo(
+    () =>
+      new HocuspocusProvider({
+        url: websocketUrl(),
+        name: roomId,
+        document: ydoc,
+        token: async () => (await getCollaborationToken(roomId, identity, passwordRef.current)).token,
+        onStatus: ({ status: nextStatus }) => setStatus(nextStatus === "connected" ? "Live" : "Connecting…"),
+        onSynced: () => setSynced(true),
+      }),
+    [identity, roomId, ydoc],
+  );
   const editor = useEditor({
-    extensions: [StarterKit, Link.configure({ openOnClick: false })],
-    content: document,
+    extensions: [
+      StarterKit.configure({ undoRedo: false }),
+      Link.configure({ openOnClick: false }),
+      Collaboration.configure({ document: ydoc }),
+      CollaborationCaret.configure({ provider, user: identity }),
+    ],
     editorProps: { attributes: { class: "room-editor-content" } },
-    onUpdate: ({ editor: currentEditor }) => {
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = window.setTimeout(() => {
-        void saveDocument(roomId, currentEditor.getJSON(), password).catch(() => undefined);
-      }, 800);
-    },
   });
 
-  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+  useEffect(() => {
+    passwordRef.current = password;
+  }, [password]);
+
+  useEffect(() => () => provider.destroy(), [provider]);
+
+  useEffect(() => {
+    if (!editor || !synced || !editor.isEmpty) return;
+    // This imports content made before collaboration into a new, empty Yjs doc.
+    editor.commands.setContent(document);
+  }, [document, editor, synced]);
+
   if (!editor) return null;
 
   const addLink = () => {
@@ -32,7 +85,7 @@ function RoomEditor({ roomId, document, password }: RoomEditorProps) {
 
   return (
     <section className="overflow-hidden rounded-xl border border-(--border) bg-(--surface) shadow-sm">
-      <div className="flex flex-wrap gap-1 border-b border-(--border) p-2">
+      <div className="flex flex-wrap items-center gap-1 border-b border-(--border) p-2">
         <button className={buttonClass(editor.isActive("paragraph"))} onClick={() => editor.chain().focus().setParagraph().run()} type="button">P</button>
         <button className={buttonClass(editor.isActive("heading", { level: 1 }))} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} type="button">H1</button>
         <button className={buttonClass(editor.isActive("heading", { level: 2 }))} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} type="button">H2</button>
@@ -43,6 +96,7 @@ function RoomEditor({ roomId, document, password }: RoomEditorProps) {
         <button className={buttonClass(editor.isActive("link"))} onClick={addLink} type="button">Link</button>
         <button className={buttonClass()} disabled={!editor.can().chain().focus().undo().run()} onClick={() => editor.chain().focus().undo().run()} type="button">Undo</button>
         <button className={buttonClass()} disabled={!editor.can().chain().focus().redo().run()} onClick={() => editor.chain().focus().redo().run()} type="button">Redo</button>
+        <span className="ml-auto px-2 text-xs text-(--muted)" role="status">{status}</span>
       </div>
       <EditorContent editor={editor} />
     </section>
