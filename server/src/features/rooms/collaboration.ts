@@ -96,4 +96,4 @@ const hocuspocus = new Hocuspocus<CollaborationToken>({
   },
 });
 
-export { createCollaborationToken, hocuspocus };
+export { createCollaborationToken, hocuspocus, verifyCollaborationToken };

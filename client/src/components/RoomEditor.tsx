@@ -3,14 +3,18 @@ import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import Link from "@tiptap/extension-link";
 import StarterKit from "@tiptap/starter-kit";
 import { HocuspocusProvider } from "@hocuspocus/provider";
+import { Download, MessageCircle } from "lucide-react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { JSONContent } from "@tiptap/react";
+import type { Content } from "pdfmake/interfaces";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { getCollaborationToken } from "../lib/rooms";
+import { SummaryPanel } from "./SummaryPanel";
 
 type RoomEditorProps = {
   roomId: string;
+  title?: string | null;
   document: JSONContent;
   password?: string;
   userName?: string;
@@ -34,11 +38,14 @@ function anonymousIdentity() {
   };
 }
 
-function RoomEditor({ roomId, document, password, userName }: RoomEditorProps) {
+function RoomEditor({ roomId, title, document, password, userName }: RoomEditorProps) {
   const passwordRef = useRef(password);
   const [synced, setSynced] = useState(false);
   const [status, setStatus] = useState("Connecting…");
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const identity = useMemo(
     () => ({ ...anonymousIdentity(), ...(userName ? { name: userName } : {}) }),
     [roomId, userName],
@@ -51,7 +58,7 @@ function RoomEditor({ roomId, document, password, userName }: RoomEditorProps) {
         name: roomId,
         document: ydoc,
         token: async () => (await getCollaborationToken(roomId, identity, passwordRef.current)).token,
-        onStatus: ({ status: nextStatus }) => setStatus(nextStatus === "connected" ? "Syncing…" : "Connecting…"),
+        onStatus: ({ status: nextStatus }) => { setStatus(nextStatus === "connected" ? "Syncing…" : "Connecting…"); if (nextStatus !== "connected") setSynced(false); },
         onSynced: ({ state }) => { setSynced(state); if (state) setStatus("Live"); },
         onAuthenticationFailed: ({ reason }) => setStatus(`Connection rejected: ${reason}`),
         onAwarenessChange: ({ states }) => {
@@ -91,6 +98,29 @@ function RoomEditor({ roomId, document, password, userName }: RoomEditorProps) {
     const href = window.prompt("Paste a link");
     if (href) editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
   };
+  const downloadPdf = async () => {
+    setExporting(true);
+    setExportError("");
+    try {
+      const [pdfModule, fontModule, htmlModule] = await Promise.all([
+        import("pdfmake/build/pdfmake"),
+        import("pdfmake/build/vfs_fonts"),
+        import("html-to-pdfmake"),
+      ]);
+      const pdfMake = pdfModule.default;
+      pdfMake.addVirtualFileSystem(fontModule.default);
+      const content = htmlModule.default(editor.getHTML()) as Content;
+      const filename = Array.from(title?.trim() || "Untitled room", (character) =>
+        character.charCodeAt(0) < 32 || /[<>:"/\\|?*]/.test(character) ? "_" : character,
+      ).join("").slice(0, 100);
+      await pdfMake.createPdf({ content, pageMargins: [48, 48, 48, 48] }).download(`${filename}.pdf`);
+    } catch (error) {
+      console.error("PDF export failed:", error);
+      setExportError("Could not download the PDF. Please try again.");
+    } finally {
+      setExporting(false);
+    }
+  };
   const buttonClass = (active = false) => `rounded px-2 py-1 text-sm ${active ? "bg-(--fg) text-(--bg)" : "hover:bg-(--border)"}`;
 
   return (
@@ -113,7 +143,13 @@ function RoomEditor({ roomId, document, password, userName }: RoomEditorProps) {
           <span className="text-xs text-(--muted)" role="status">{status}</span>
         </div>
       </div>
+      {exportError && <p role="alert" className="px-4 pt-3 text-sm text-red-600 dark:text-red-400">{exportError}</p>}
       <EditorContent editor={editor} />
+      {summaryOpen && <SummaryPanel editor={editor} roomId={roomId} identity={identity} password={password} synced={synced} onClose={() => setSummaryOpen(false)} />}
+      <div className="fixed bottom-5 right-4 z-30 flex flex-col items-end gap-2 sm:right-6">
+        <button type="button" className="inline-flex h-12 w-40 items-center justify-center gap-2 rounded-full bg-(--fg) px-4 text-sm font-medium text-(--bg) shadow-lg disabled:opacity-50" disabled={exporting} onClick={downloadPdf}><Download size={18} aria-hidden="true" />{exporting ? "Preparing…" : "Download PDF"}</button>
+        <button type="button" className="inline-flex h-12 w-40 items-center justify-center gap-2 rounded-full bg-(--fg) px-4 text-sm font-medium text-(--bg) shadow-lg" onClick={() => setSummaryOpen((open) => !open)} aria-expanded={summaryOpen} aria-label={summaryOpen ? "Close AI summary" : "Open AI summary"}><MessageCircle size={18} aria-hidden="true" />AI summary</button>
+      </div>
     </section>
   );
 }

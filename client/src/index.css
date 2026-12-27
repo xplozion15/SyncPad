@@ -40,6 +40,16 @@ a, button, input {
   color: var(--fg);
 }
 
+.privacy-tooltip {
+  display: none;
+}
+
+.privacy-tooltip.is-open,
+.summary-panel:has(.privacy-info:hover) .privacy-tooltip,
+.summary-panel:has(.privacy-info:focus-visible) .privacy-tooltip {
+  display: block;
+}
+
 @media (hover: hover) {
   a:hover {
     opacity: 0.8;

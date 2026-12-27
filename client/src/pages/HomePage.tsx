@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { authClient } from "../lib/auth-client";
-import { createRoom } from "../lib/rooms";
+import { createRoom, getRoom } from "../lib/rooms";
 import { Mascot } from "../components/Mascot";
 
 type ActivePanel = "create" | "join";
@@ -15,6 +15,7 @@ function HomePage() {
   const [joinRoomId, setJoinRoomId] = useState("");
   const [joinError, setJoinError] = useState("");
   const [creating, setCreating] = useState(false);
+  const [joining, setJoining] = useState(false);
   const { data: session } = authClient.useSession();
   const navigate = useNavigate();
 
@@ -36,14 +37,23 @@ function HomePage() {
     }
   }
 
-  function handleJoin(event: FormEvent<HTMLFormElement>) {
+  async function handleJoin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const roomId = joinRoomId.trim();
     if (!roomId) {
       setJoinError("Enter a room ID.");
       return;
     }
-    navigate(`/room/${encodeURIComponent(roomId)}`);
+    setJoinError("");
+    setJoining(true);
+    try {
+      await getRoom(roomId);
+      navigate(`/room/${encodeURIComponent(roomId)}`);
+    } catch (cause) {
+      setJoinError(cause instanceof TypeError ? "Could not reach the server. Please try again." : cause instanceof Error ? cause.message : "Could not find the room.");
+    } finally {
+      setJoining(false);
+    }
   }
 
   return (
@@ -72,12 +82,14 @@ function HomePage() {
             <button
               className={`panel-tab rounded-md py-2 text-sm ${activePanel === "create" ? "bg-(--fg) text-(--bg)" : "text-(--muted)"}`}
               onClick={() => setActivePanel("create")}
+              disabled={joining}
             >
               Create
             </button>
             <button
               className={`panel-tab rounded-md py-2 text-sm ${activePanel === "join" ? "bg-(--fg) text-(--bg)" : "text-(--muted)"}`}
               onClick={() => setActivePanel("join")}
+              disabled={joining}
             >
               Join
             </button>
@@ -169,6 +181,9 @@ function HomePage() {
                   type="text"
                   placeholder="019b1234-5678-7abc-8def-0123456789ab"
                   value={joinRoomId}
+                  disabled={joining}
+                  aria-invalid={Boolean(joinError)}
+                  aria-describedby={joinError ? "join-error" : undefined}
                   onChange={(event) => {
                     setJoinRoomId(event.target.value);
                     setJoinError("");
@@ -176,12 +191,13 @@ function HomePage() {
                   required
                 />
               </div>
-              {joinError && <p role="alert" className="text-sm text-red-600">{joinError}</p>}
+              {joinError && <p id="join-error" role="alert" className="text-sm text-red-600 dark:text-red-400">{joinError}</p>}
               <button
                 className="w-full rounded-md bg-(--fg) py-3 text-sm font-medium text-(--bg)"
                 type="submit"
+                disabled={joining}
               >
-                Join room
+                {joining ? "Checking room…" : "Join room"}
               </button>
             </form>
           )}

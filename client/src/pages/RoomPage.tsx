@@ -84,6 +84,7 @@ function RoomPage() {
       </h1>
       <RoomEditor
         roomId={roomId}
+        title={room.title}
         document={document!}
         password={room.protected ? password : undefined}
       />

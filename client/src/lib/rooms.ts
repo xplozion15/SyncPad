@@ -25,7 +25,7 @@ async function roomRequest<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 function getRoom(roomId: string) {
-  return roomRequest<RoomDetails>(`/api/rooms/${roomId}`);
+  return roomRequest<RoomDetails>(`/api/rooms/${encodeURIComponent(roomId)}`);
 }
 
 function unlockRoom(roomId: string, password: string) {
@@ -56,6 +56,14 @@ function getCollaborationToken(roomId: string, identity: { name: string; color: 
   });
 }
 
+function summarizeRoom(roomId: string, text: string, token: string) {
+  return roomRequest<{ summary: string }>(`/api/rooms/${encodeURIComponent(roomId)}/summarize`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ text }),
+  });
+}
+
 function createRoom(title: string, password?: string) {
   return roomRequest<{ id: string; path: string }>("/api/rooms", {
     method: "POST",
@@ -63,5 +71,5 @@ function createRoom(title: string, password?: string) {
   });
 }
 
-export { createRoom, getCollaborationToken, getRoom, saveDocument, unlockRoom };
+export { createRoom, getCollaborationToken, getRoom, saveDocument, summarizeRoom, unlockRoom };
 export type { RoomDetails };
