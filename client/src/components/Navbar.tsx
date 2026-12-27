@@ -1,7 +1,8 @@
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, NavLink } from "react-router";
 import { authClient } from "../lib/auth-client";
+import { Mascot } from "./Mascot";
 
 function Navbar() {
   const { data: session, isPending } = authClient.useSession();
@@ -19,11 +20,11 @@ function Navbar() {
   return (
     <header className="sticky top-0 z-10 border-b border-(--border) bg-(--bg) px-5">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between">
-        <Link className="text-lg font-bold tracking-tight" to="/">SyncPad</Link>
-        <nav className="hidden items-center gap-6 text-sm text-(--muted) md:flex">
-          <a className="text-(--fg)" href="#home">Home</a>
-          <a href="#how-it-works">How it works</a>
-          <a href="#about">About</a>
+        <Link className="flex items-center gap-2 text-lg font-bold tracking-tight" to="/"><Mascot className="w-9" />SyncPad</Link>
+        <nav className="hidden items-center gap-2 text-sm text-(--muted) md:flex">
+          <NavLink className="nav-link" to="/" end>Home</NavLink>
+          <NavLink className="nav-link" to="/how-it-works">How it works</NavLink>
+          <NavLink className="nav-link" to="/about">About</NavLink>
         </nav>
         <div className="flex items-center gap-3">
           <button className="grid size-8 place-items-center rounded-md border border-(--border) text-(--muted) hover:text-(--fg)" onClick={() => setIsDark((current) => !current)}>

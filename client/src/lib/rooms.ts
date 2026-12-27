@@ -14,10 +14,14 @@ async function roomRequest<T>(path: string, options?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...options?.headers },
   });
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { message?: string } | null;
+    const body = (await response.json().catch(() => null)) as {
+      message?: string;
+    } | null;
     throw new Error(body?.message || "Something went wrong.");
   }
-  return response.status === 204 ? (undefined as T) : (response.json() as Promise<T>);
+  return response.status === 204
+    ? (undefined as T)
+    : (response.json() as Promise<T>);
 }
 
 function getRoom(roomId: string) {
@@ -25,17 +29,27 @@ function getRoom(roomId: string) {
 }
 
 function unlockRoom(roomId: string, password: string) {
-  return roomRequest<{ document: Record<string, unknown> }>(`/api/rooms/${roomId}/access`, {
-    method: "POST",
-    body: JSON.stringify({ password }),
+  return roomRequest<{ document: Record<string, unknown> }>(
+    `/api/rooms/${roomId}/access`,
+    {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    },
+  );
+}
+
+function saveDocument(
+  roomId: string,
+  document: Record<string, unknown>,
+  password?: string,
+) {
+  return roomRequest<void>(`/api/rooms/${roomId}/document`, {
+    method: "PATCH",
+    body: JSON.stringify({ document, password }),
   });
 }
 
-function getCollaborationToken(
-  roomId: string,
-  identity: { name: string; color: string },
-  password?: string,
-) {
+function getCollaborationToken(roomId: string, identity: { name: string; color: string }, password?: string) {
   return roomRequest<{ token: string }>(`/api/rooms/${roomId}/collaboration-token`, {
     method: "POST",
     body: JSON.stringify({ identity, password }),
@@ -49,5 +63,5 @@ function createRoom(title: string, password?: string) {
   });
 }
 
-export { createRoom, getCollaborationToken, getRoom, unlockRoom };
+export { createRoom, getCollaborationToken, getRoom, saveDocument, unlockRoom };
 export type { RoomDetails };

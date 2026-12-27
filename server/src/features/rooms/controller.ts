@@ -1,32 +1,51 @@
 import argon2 from "argon2";
+import { Prisma } from "@prisma/client";
 import { v7 as uuidv7 } from "uuid";
 import type { NextFunction, Request, Response } from "express";
-import { prisma } from "../../database/client.js";
+import { prisma as database } from "../../database/client.js";
 import { canAccessProtectedRoom, getSession } from "./middleware.js";
 import { createCollaborationToken } from "./collaboration.js";
 
 const emptyDocument = { type: "doc", content: [{ type: "paragraph" }] };
 
-function getRoomId(request: Request) {
-  return Array.isArray(request.params.roomId) ? request.params.roomId[0] : request.params.roomId;
+function hasDocument(value: unknown): value is Prisma.InputJsonValue {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-async function createRoom(request: Request, response: Response, next: NextFunction) {
+function getRoomId(request: Request) {
+  return Array.isArray(request.params.roomId)
+    ? request.params.roomId[0]
+    : request.params.roomId;
+}
+
+async function createRoom(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+) {
   try {
-    const title = typeof request.body.title === "string" ? request.body.title.trim() || null : null;
-    const password = typeof request.body.password === "string" ? request.body.password : null;
+    const title =
+      typeof request.body.title === "string"
+        ? request.body.title.trim() || null
+        : null;
+    const password =
+      typeof request.body.password === "string" ? request.body.password : null;
     const session = password ? await getSession(request) : null;
 
     if (password && !session) {
-      response.status(401).json({ message: "Sign in to create a password-protected room." });
+      response
+        .status(401)
+        .json({ message: "Sign in to create a password-protected room." });
       return;
     }
 
-    const room = await prisma.room.create({
+    const room = await database.room.create({
       data: {
         id: uuidv7(),
         title,
-        passwordHash: password ? await argon2.hash(password, { type: argon2.argon2id }) : null,
+        passwordHash: password
+          ? await argon2.hash(password, { type: argon2.argon2id })
+          : null,
         document: emptyDocument,
         creatorId: session?.user.id,
       },
@@ -38,22 +57,39 @@ async function createRoom(request: Request, response: Response, next: NextFuncti
   }
 }
 
-async function getRoom(request: Request, response: Response, next: NextFunction) {
+async function getRoom(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+) {
   try {
-    const room = await prisma.room.findUnique({ where: { id: getRoomId(request) } });
+    const room = await database.room.findUnique({
+      where: { id: getRoomId(request) },
+    });
     if (!room) {
       response.status(404).json({ message: "Room not found." });
       return;
     }
-    response.json({ id: room.id, title: room.title, protected: Boolean(room.passwordHash), document: room.passwordHash ? undefined : room.document });
+    response.json({
+      id: room.id,
+      title: room.title,
+      protected: Boolean(room.passwordHash),
+      document: room.passwordHash ? undefined : room.document,
+    });
   } catch (error) {
     next(error);
   }
 }
 
-async function unlockRoom(request: Request, response: Response, next: NextFunction) {
+async function unlockRoom(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+) {
   try {
-    const room = await prisma.room.findUnique({ where: { id: getRoomId(request) } });
+    const room = await database.room.findUnique({
+      where: { id: getRoomId(request) },
+    });
     if (!room) {
       response.status(404).json({ message: "Room not found." });
       return;
@@ -62,8 +98,16 @@ async function unlockRoom(request: Request, response: Response, next: NextFuncti
       response.json({ document: room.document });
       return;
     }
-    if (!(await canAccessProtectedRoom(request, request.body.password, room.passwordHash))) {
-      response.status(403).json({ message: "Sign in and enter the correct room password." });
+    if (
+      !(await canAccessProtectedRoom(
+        request,
+        request.body.password,
+        room.passwordHash,
+      ))
+    ) {
+      response
+        .status(403)
+        .json({ message: "Sign in and enter the correct room password." });
       return;
     }
     response.json({ document: room.document });
@@ -72,24 +116,55 @@ async function unlockRoom(request: Request, response: Response, next: NextFuncti
   }
 }
 
-function collaboratorIdentity(value: unknown) {
-  if (typeof value !== "object" || value === null) return null;
-  const { name, color } = value as Record<string, unknown>;
-  if (typeof name !== "string" || typeof color !== "string") return null;
-  const trimmedName = name.trim().slice(0, 40);
-  if (!trimmedName || !/^#[0-9a-fA-F]{6}$/.test(color)) return null;
-  return { name: trimmedName, color };
-}
-
-async function createCollaborationAccessToken(request: Request, response: Response, next: NextFunction) {
+async function updateDocument(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+) {
   try {
-    const room = await prisma.room.findUnique({ where: { id: getRoomId(request) } });
+    if (!hasDocument(request.body.document)) {
+      response
+        .status(400)
+        .json({ message: "A valid editor document is required." });
+      return;
+    }
+    const room = await database.room.findUnique({
+      where: { id: getRoomId(request) },
+    });
     if (!room) {
       response.status(404).json({ message: "Room not found." });
       return;
     }
-    const identity = collaboratorIdentity(request.body.identity);
-    if (!identity) {
+    if (
+      room.passwordHash &&
+      !(await canAccessProtectedRoom(
+        request,
+        request.body.password,
+        room.passwordHash,
+      ))
+    ) {
+      response.status(403).json({ message: "Room access was not authorized." });
+      return;
+    }
+    await database.room.update({
+      where: { id: room.id },
+      data: { document: request.body.document },
+    });
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function createCollaborationAccessToken(request: Request, response: Response, next: NextFunction) {
+  try {
+    const room = await database.room.findUnique({ where: { id: getRoomId(request) } });
+    if (!room) {
+      response.status(404).json({ message: "Room not found." });
+      return;
+    }
+    const identity = request.body?.identity;
+    if (!identity || typeof identity.name !== "string" || !identity.name.trim() || typeof identity.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(identity.color)) {
       response.status(400).json({ message: "A collaborator name and color are required." });
       return;
     }
@@ -98,16 +173,10 @@ async function createCollaborationAccessToken(request: Request, response: Respon
       return;
     }
     const session = await getSession(request);
-    response.json({
-      token: createCollaborationToken({
-        roomId: room.id,
-        name: session?.user.name || identity.name,
-        color: identity.color,
-      }),
-    });
+    response.json({ token: createCollaborationToken({ roomId: room.id, name: (session?.user.name || identity.name.trim()).slice(0, 40), color: identity.color }) });
   } catch (error) {
     next(error);
   }
 }
 
-export { createCollaborationAccessToken, createRoom, getRoom, unlockRoom };
+export { createCollaborationAccessToken, createRoom, getRoom, unlockRoom, updateDocument };

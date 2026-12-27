@@ -16,7 +16,9 @@ type RoomEditorProps = {
   userName?: string;
 };
 
-const cursorColors = ["#e11d48", "#7c3aed", "#2563eb", "#0891b2", "#059669", "#d97706"];
+const cursorColors = ["#e11d48", "#c026d3", "#7c3aed", "#2563eb", "#0891b2", "#059669", "#65a30d", "#d97706", "#ea580c", "#dc2626"];
+
+type Collaborator = { name: string; color: string };
 
 function websocketUrl() {
   const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000";
@@ -36,6 +38,7 @@ function RoomEditor({ roomId, document, password, userName }: RoomEditorProps) {
   const passwordRef = useRef(password);
   const [synced, setSynced] = useState(false);
   const [status, setStatus] = useState("Connecting…");
+  const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
   const identity = useMemo(
     () => ({ ...anonymousIdentity(), ...(userName ? { name: userName } : {}) }),
     [roomId, userName],
@@ -48,8 +51,15 @@ function RoomEditor({ roomId, document, password, userName }: RoomEditorProps) {
         name: roomId,
         document: ydoc,
         token: async () => (await getCollaborationToken(roomId, identity, passwordRef.current)).token,
-        onStatus: ({ status: nextStatus }) => setStatus(nextStatus === "connected" ? "Live" : "Connecting…"),
-        onSynced: () => setSynced(true),
+        onStatus: ({ status: nextStatus }) => setStatus(nextStatus === "connected" ? "Syncing…" : "Connecting…"),
+        onSynced: ({ state }) => { setSynced(state); if (state) setStatus("Live"); },
+        onAuthenticationFailed: ({ reason }) => setStatus(`Connection rejected: ${reason}`),
+        onAwarenessChange: ({ states }) => {
+          const people = states
+            .map((state) => state.user)
+            .filter((user): user is Collaborator => Boolean(user) && typeof user.name === "string" && typeof user.color === "string");
+          setCollaborators(people.slice(0, 10));
+        },
       }),
     [identity, roomId, ydoc],
   );
@@ -96,7 +106,12 @@ function RoomEditor({ roomId, document, password, userName }: RoomEditorProps) {
         <button className={buttonClass(editor.isActive("link"))} onClick={addLink} type="button">Link</button>
         <button className={buttonClass()} disabled={!editor.can().chain().focus().undo().run()} onClick={() => editor.chain().focus().undo().run()} type="button">Undo</button>
         <button className={buttonClass()} disabled={!editor.can().chain().focus().redo().run()} onClick={() => editor.chain().focus().redo().run()} type="button">Redo</button>
-        <span className="ml-auto px-2 text-xs text-(--muted)" role="status">{status}</span>
+        <div className="ml-auto flex items-center gap-2 px-2">
+          {collaborators.length > 0 && <div className="flex -space-x-1.5" aria-label={`${collaborators.length} active collaborators`}>
+            {collaborators.map((collaborator, index) => <span key={`${collaborator.name}-${index}`} className="h-5 w-5 rounded-full border-2 border-(--surface)" style={{ backgroundColor: collaborator.color }} title={collaborator.name} />)}
+          </div>}
+          <span className="text-xs text-(--muted)" role="status">{status}</span>
+        </div>
       </div>
       <EditorContent editor={editor} />
     </section>

@@ -31,7 +31,14 @@ httpServer.on("upgrade", (request, socket, head) => {
     return;
   }
   webSocketServer.handleUpgrade(request, socket, head, (websocket) => {
-    hocuspocus.handleConnection(websocket, request as unknown as Request);
+    const connection = hocuspocus.handleConnection(websocket, request as unknown as Request);
+    websocket.on("message", (data) => {
+      const bytes = Array.isArray(data) ? Buffer.concat(data) : data instanceof ArrayBuffer ? new Uint8Array(data) : data;
+      connection.handleMessage(bytes);
+    });
+    websocket.on("close", (code, reason) => connection.handleClose({ code, reason: reason.toString() }));
+    websocket.on("pong", () => connection.touch());
+    websocket.on("error", (error) => console.error("Collaboration WebSocket error:", error));
   });
 });
 

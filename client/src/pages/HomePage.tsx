@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { authClient } from "../lib/auth-client";
 import { createRoom } from "../lib/rooms";
+import { Mascot } from "../components/Mascot";
 
 type ActivePanel = "create" | "join";
 
@@ -46,31 +47,36 @@ function HomePage() {
   }
 
   return (
-    <main className="min-h-screen bg-(--bg) px-5 font-mono text-(--fg)">
+    <main className="px-5 font-mono text-(--fg)">
       <section
-        className="mx-auto flex max-w-xl flex-col items-center py-24 text-center"
+        className="mx-auto grid min-h-[calc(100vh-4rem)] max-w-5xl items-center gap-10 py-12 md:grid-cols-2 md:gap-16 md:py-16"
         id="home"
       >
-        <p className="mb-4 text-xs uppercase tracking-[0.2em] text-(--muted)">
-          Real-time shared clipboard
-        </p>
+        <div className="flex flex-col items-center text-center md:items-start md:text-left">
+        <Mascot className="mb-5 w-28 sm:w-36" />
         <h1 className="text-5xl font-semibold tracking-tight sm:text-6xl">
           SyncPad
         </h1>
         <p className="mt-5 text-sm leading-6 text-(--muted)">
           Create a room, share its link, and write together.
         </p>
+        <div className="mt-7 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-(--muted) md:justify-start">
+          <span>Real-time sync</span>
+          <span>Up to 10 people</span>
+          <span>No expiry</span>
+        </div>
+        </div>
 
-        <div className="mt-12 w-full rounded-xl border border-(--border) bg-(--surface) p-5 text-left shadow-sm sm:p-7">
+        <div className="mx-auto w-full max-w-xl rounded-xl border border-(--border) bg-(--surface) p-5 text-left shadow-sm sm:p-7">
           <div className="mb-7 grid grid-cols-2 rounded-lg border border-(--border) p-1">
             <button
-              className={`rounded-md py-2 text-sm ${activePanel === "create" ? "bg-(--fg) text-(--bg)" : "text-(--muted) hover:text-(--fg)"}`}
+              className={`panel-tab rounded-md py-2 text-sm ${activePanel === "create" ? "bg-(--fg) text-(--bg)" : "text-(--muted)"}`}
               onClick={() => setActivePanel("create")}
             >
               Create
             </button>
             <button
-              className={`rounded-md py-2 text-sm ${activePanel === "join" ? "bg-(--fg) text-(--bg)" : "text-(--muted) hover:text-(--fg)"}`}
+              className={`panel-tab rounded-md py-2 text-sm ${activePanel === "join" ? "bg-(--fg) text-(--bg)" : "text-(--muted)"}`}
               onClick={() => setActivePanel("join")}
             >
               Join
@@ -181,14 +187,6 @@ function HomePage() {
           )}
         </div>
 
-        <div
-          className="mt-9 flex flex-wrap justify-center gap-x-6 gap-y-2 text-xs text-(--muted)"
-          id="how-it-works"
-        >
-          <span>Real-time sync</span>
-          <span>Up to 10 people</span>
-          <span>No expiry</span>
-        </div>
       </section>
     </main>
   );

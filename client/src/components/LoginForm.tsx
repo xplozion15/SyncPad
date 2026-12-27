@@ -1,6 +1,7 @@
 import { useState, type SubmitEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { authClient } from "../lib/auth-client";
+import { AuthCard } from "./AuthCard";
 
 function LoginForm() {
   const [form, setForm] = useState({ email: "", password: "" });
@@ -29,13 +30,12 @@ function LoginForm() {
   }
 
   return (
-    <main className="mx-auto max-w-md p-8">
-      <h1 className="mb-6 text-2xl font-bold">Sign in</h1>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <label className="block">
+    <AuthCard title="Welcome back" description="Sign in to continue to SyncPad.">
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <label className="block text-sm font-medium">
           Email
           <input
-            className="w-full rounded border border-slate-300 px-3 py-2"
+            className="mt-2 w-full rounded-md border border-(--border) bg-(--bg) px-3 py-2.5 text-sm text-(--fg)"
             name="email"
             value={form.email}
             onChange={(event) =>
@@ -46,10 +46,10 @@ function LoginForm() {
             autoComplete="email"
           />
         </label>
-        <label className="block">
+        <label className="block text-sm font-medium">
           Password
           <input
-            className="w-full rounded border border-slate-300 px-3 py-2"
+            className="mt-2 w-full rounded-md border border-(--border) bg-(--bg) px-3 py-2.5 text-sm text-(--fg)"
             name="password"
             value={form.password}
             onChange={(event) =>
@@ -61,23 +61,21 @@ function LoginForm() {
           />
         </label>
         {error && (
-          <p role="alert" className="text-red-700">
+          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
             {error}
           </p>
         )}
         <button
           disabled={pending}
-          className="rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-50"
+          className="w-full rounded-md bg-(--fg) px-4 py-3 text-sm font-medium text-(--bg) disabled:opacity-50"
         >
           {pending ? "Please wait…" : "Sign in"}
         </button>
       </form>
-      <p className="mt-4">
-        <Link className="underline" to="/sign-up">
-          Need an account? Sign up
-        </Link>
+      <p className="mt-6 text-center text-sm text-(--muted)">
+        Need an account? <Link className="font-medium text-(--fg) underline underline-offset-4" to={`/sign-up${searchParams.toString() ? `?${searchParams}` : ""}`}>Sign up</Link>
       </p>
-    </main>
+    </AuthCard>
   );
 }
 export { LoginForm };
