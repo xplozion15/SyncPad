@@ -54,3 +54,6 @@ export const summarySchema = z.object({
     .max(30_000, "This document exceeds the 30,000-character summary limit.")
     .refine((value) => value.trim().length > 0, emptySummary),
 });
+
+export type Collaborator = z.infer<typeof tokenSchema>["identity"];
+export type CreateRoomInput = z.infer<typeof createRoomSchema>;

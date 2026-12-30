@@ -5,7 +5,8 @@ import StarterKit from "@tiptap/starter-kit";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { Download, MessageCircle } from "lucide-react";
 import { EditorContent, useEditor } from "@tiptap/react";
-import type { JSONContent } from "@tiptap/react";
+import type { Collaborator } from "../validation";
+import type { RoomDocument } from "../validation/responses";
 import type { Content } from "pdfmake/interfaces";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
@@ -14,15 +15,29 @@ import { SummaryPanel } from "./SummaryPanel";
 
 type RoomEditorProps = {
   roomId: string;
-  title?: string | null;
-  document: JSONContent;
-  password?: string;
+  title: string | null;
+  document: RoomDocument;
+  password: string | undefined;
   userName?: string;
 };
 
 const cursorColors = ["#e11d48", "#c026d3", "#7c3aed", "#2563eb", "#0891b2", "#059669", "#65a30d", "#d97706", "#ea580c", "#dc2626"];
 
-type Collaborator = { name: string; color: string };
+type ConnectionState =
+  | { status: "connecting" | "syncing" | "live" }
+  | { status: "waiting"; seconds: number; limited: boolean }
+  | { status: "error"; message: string };
+
+function connectionLabel(state: ConnectionState) {
+  switch (state.status) {
+    case "connecting": return "Connecting…";
+    case "syncing": return "Syncing…";
+    case "live": return "Live";
+    case "error": return state.message;
+    case "waiting":
+      return `${state.limited ? "Rate limited" : "Service unavailable"}. Reconnecting in ${state.seconds}s`;
+  }
+}
 
 function websocketUrl() {
   const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000";
@@ -30,18 +45,18 @@ function websocketUrl() {
   return `${apiUrl.replace(/^http/, "ws")}/collaboration`;
 }
 
-function anonymousIdentity() {
+function anonymousIdentity(): Collaborator {
   const number = Math.floor(Math.random() * 9_000 + 1_000);
   return {
     name: `Guest ${number}`,
-    color: cursorColors[Math.floor(Math.random() * cursorColors.length)],
+    color: cursorColors[Math.floor(Math.random() * cursorColors.length)] ?? "#2563eb",
   };
 }
 
 function RoomEditor({ roomId, title, document, password, userName }: RoomEditorProps) {
   const passwordRef = useRef(password);
-  const [synced, setSynced] = useState(false);
-  const [status, setStatus] = useState("Connecting…");
+  const [connectionState, setConnectionState] = useState<ConnectionState>({status: "connecting"});
+  const synced = connectionState.status === "live";
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
@@ -51,10 +66,12 @@ function RoomEditor({ roomId, title, document, password, userName }: RoomEditorP
     [roomId, userName],
   );
   const ydoc = useMemo(() => new Y.Doc(), [roomId]);
-  const [cooldown, setCooldown] = useState("");
   const provider = useMemo(() => {
     let timer: number | undefined;
     let destroyed = false;
+    function transition(state: ConnectionState) {
+      if (!destroyed && timer === undefined) setConnectionState(state);
+    }
     function pause(seconds: number, limited: boolean) {
       if (destroyed) return;
       connection.disconnect();
@@ -63,11 +80,12 @@ function RoomEditor({ roomId, title, document, password, userName }: RoomEditorP
       function tick() {
         const left = Math.ceil((until - Date.now()) / 1000);
         if (left > 0) {
-          setCooldown(`${limited ? "Rate limited" : "Service unavailable"}. Reconnecting in ${left}s`);
+          setConnectionState({status: "waiting", seconds: left, limited});
           return;
         }
         window.clearInterval(timer);
-        setCooldown("");
+        timer = undefined;
+        transition({status: "connecting"});
         void connection.connect();
       }
       timer = window.setInterval(tick, 1000);
@@ -90,16 +108,16 @@ function RoomEditor({ roomId, title, document, password, userName }: RoomEditorP
             pause(Number(event.reason) || 5, event.code === 4429);
           } else if (event.code === 1009) {
             connection.disconnect();
-            setCooldown("Update too large to sync. Copy your edits before leaving.");
+            transition({status: "error", message: "Update too large to sync. Copy your edits before leaving."});
           }
         },
         onDestroy: () => {
           destroyed = true;
           window.clearInterval(timer);
         },
-        onStatus: ({ status: nextStatus }) => { setStatus(nextStatus === "connected" ? "Syncing…" : "Connecting…"); if (nextStatus !== "connected") setSynced(false); },
-        onSynced: ({ state }) => { setSynced(state); if (state) setStatus("Live"); },
-        onAuthenticationFailed: ({ reason }) => setStatus(`Connection rejected: ${reason}`),
+        onStatus: ({ status }) => transition({status: status === "connected" ? "syncing" : "connecting"}),
+        onSynced: ({ state }) => transition({status: state ? "live" : "syncing"}),
+        onAuthenticationFailed: ({ reason }) => transition({status: "error", message: `Connection rejected: ${reason}`}),
         onAwarenessChange: ({ states }) => {
           const people = states
             .map((state) => state.user)
@@ -179,7 +197,7 @@ function RoomEditor({ roomId, title, document, password, userName }: RoomEditorP
           {collaborators.length > 0 && <div className="flex -space-x-1.5" aria-label={`${collaborators.length} active collaborators`}>
             {collaborators.map((collaborator, index) => <span key={`${collaborator.name}-${index}`} className="h-5 w-5 rounded-full border-2 border-(--surface)" style={{ backgroundColor: collaborator.color }} title={collaborator.name} />)}
           </div>}
-          <span className="text-xs text-(--muted)" role="status">{cooldown || status}</span>
+          <span className="text-xs text-(--muted)" role="status">{connectionLabel(connectionState)}</span>
         </div>
       </div>
       {exportError && <p role="alert" className="px-4 pt-3 text-sm text-red-600 dark:text-red-400">{exportError}</p>}

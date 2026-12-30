@@ -3,6 +3,10 @@ SyncPad is a simple web app that lets users create, share, and edit text documen
 
 For AI summaries, set `GEMINI_API_KEY` in `server/.env` and optionally set `GEMINI_MODEL` (defaults to `gemini-3.5-flash-lite`). Create an API key in Google AI Studio and restart the server. The summary is generated from the requesting editor's current text and is not saved in the room. Google receives the text; its free-tier terms do not permit submitting sensitive, confidential, or personal information.
 
+## Server configuration
+
+The server validates settings at startup using `server/src/env.ts`. Set a PostgreSQL `DATABASE_URL` and a `BETTER_AUTH_SECRET` of at least 32 characters. Use a separate `COLLABORATION_TOKEN_SECRET` of at least 32 characters for deployments. Omitting it retains the existing fallback to the auth secret. Invalid settings are reported by name only.
+
 ## Rate limits
 
 On Render, set `REDIS_URL` on the API service to the internal URL of a dedicated Redis-compatible Key Value instance. All API workers must use the same store. Production and Render require this variable. Local development uses memory when it is unset. If a configured store goes offline, room requests return 503 with a retry delay and sockets retry later.

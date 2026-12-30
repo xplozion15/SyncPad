@@ -1,3 +1,4 @@
+import type { RoomDetails, RoomDocument } from "../validation/responses";
 import { unlockRoomSchema, validationMessage } from "../validation";
 import type { FormEvent } from "react";
 import { Check, Copy } from "lucide-react";
@@ -5,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { RoomEditor } from "../components/RoomEditor";
 import { authClient } from "../lib/auth-client";
-import { getRoom, unlockRoom, type RoomDetails } from "../lib/rooms";
+import { getRoom, unlockRoom } from "../lib/rooms";
 
 function CopyRoomId({ roomId }: { roomId: string }) {
   const [status, setStatus] = useState<"idle" | "copied" | "manual">("idle");
@@ -60,20 +61,21 @@ function CopyRoomId({ roomId }: { roomId: string }) {
 
 function RoomPage() {
   const { roomId = "" } = useParams();
+  return <RoomView key={roomId} roomId={roomId} />;
+}
+
+function RoomView({ roomId }: { roomId: string }) {
   const { data: session, isPending } = authClient.useSession();
   const navigate = useNavigate();
   const location = useLocation();
   const [room, setRoom] = useState<RoomDetails>();
-  const [document, setDocument] = useState<Record<string, unknown>>();
+  const [unlocked, setUnlocked] = useState<RoomDocument>();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     void getRoom(roomId)
-      .then((data) => {
-        setRoom(data);
-        if (data.document) setDocument(data.document);
-      })
+      .then(setRoom)
       .catch((cause: Error) => setError(cause.message));
   }, [roomId]);
   useEffect(() => {
@@ -93,7 +95,7 @@ function RoomPage() {
     }
     if (!room) return;
     try {
-      setDocument((await unlockRoom(room.id, parsed.data.password)).document);
+      setUnlocked((await unlockRoom(room.id, parsed.data.password)).document);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open room.");
     }
@@ -105,7 +107,8 @@ function RoomPage() {
       </main>
     );
   if (!room) return <main className="mx-auto max-w-xl p-8">Loading room…</main>;
-  if (room.protected && !document)
+  const document = room.protected ? unlocked : room.document;
+  if (!document)
     return (
       <main className="mx-auto max-w-md p-8">
         <h1 className="text-2xl font-semibold">This room is protected</h1>
@@ -147,7 +150,7 @@ function RoomPage() {
       <RoomEditor
         roomId={room.id}
         title={room.title}
-        document={document!}
+        document={document}
         password={room.protected ? password : undefined}
       />
     </main>

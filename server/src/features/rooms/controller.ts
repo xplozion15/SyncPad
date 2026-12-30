@@ -1,6 +1,11 @@
 import { Busy, checked, limits } from "../../limits.js";
 import argon2 from "argon2";
-import { Prisma } from "@prisma/client";
+import type { z } from "zod";
+import type {
+  createRoomSchema,
+  unlockRoomSchema,
+  tokenSchema,
+} from "../../validation/index.js";
 import { v7 as uuidv7 } from "uuid";
 import type { NextFunction, Request, Response } from "express";
 import { prisma as database } from "../../database/client.js";
@@ -9,25 +14,17 @@ import { createCollaborationToken } from "./collaboration.js";
 
 const emptyDocument = { type: "doc", content: [{ type: "paragraph" }] };
 
-function hasDocument(value: unknown): value is Prisma.InputJsonValue {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function getRoomId(request: Request) {
-  return Array.isArray(request.params.roomId)
-    ? request.params.roomId[0]
-    : request.params.roomId;
-}
+type RoomRequest<Body = unknown> = Request<{ roomId: string }, unknown, Body>;
 
 async function canAccessProtectedRoom(
-  request: Request,
-  password: unknown,
+  request: RoomRequest,
+  password: string | undefined,
   hash: string,
 ) {
   const session = await getSession(request);
   if (!session || typeof password !== "string") return false;
   // Both unlock and token issuance verify the same room password.
-  const key = JSON.stringify([session.user.id, getRoomId(request)]);
+  const key = JSON.stringify([session.user.id, request.params.roomId]);
   const bucket = limits.password;
   const previous = await checked(bucket.get(key));
   if (previous && previous.remainingPoints === 0)
@@ -42,7 +39,11 @@ async function canAccessProtectedRoom(
 }
 
 async function createRoom(
-  request: Request,
+  request: Request<
+    Record<string, string>,
+    unknown,
+    z.infer<typeof createRoomSchema>
+  >,
   response: Response,
   next: NextFunction,
 ) {
@@ -66,7 +67,7 @@ async function createRoom(
           ? await argon2.hash(password, { type: argon2.argon2id })
           : null,
         document: emptyDocument,
-        creatorId: session?.user.id,
+        creatorId: session?.user.id ?? null,
       },
       select: { id: true },
     });
@@ -77,13 +78,14 @@ async function createRoom(
 }
 
 async function getRoom(
-  request: Request,
+  request: RoomRequest,
   response: Response,
   next: NextFunction,
 ) {
   try {
     const room = await database.room.findUnique({
-      where: { id: getRoomId(request) },
+      where: { id: request.params.roomId },
+      select: { id: true, title: true, document: true, passwordHash: true },
     });
     if (!room) {
       response.status(404).json({ message: "Room not found." });
@@ -101,13 +103,14 @@ async function getRoom(
 }
 
 async function unlockRoom(
-  request: Request,
+  request: RoomRequest<z.infer<typeof unlockRoomSchema>>,
   response: Response,
   next: NextFunction,
 ) {
   try {
     const room = await database.room.findUnique({
-      where: { id: getRoomId(request) },
+      where: { id: request.params.roomId },
+      select: { document: true, passwordHash: true },
     });
     if (!room) {
       response.status(404).json({ message: "Room not found." });
@@ -135,25 +138,21 @@ async function unlockRoom(
   }
 }
 
-async function updateDocument(
-  request: Request,
+async function createCollaborationAccessToken(
+  request: RoomRequest<z.infer<typeof tokenSchema>>,
   response: Response,
   next: NextFunction,
 ) {
   try {
-    if (!hasDocument(request.body.document)) {
-      response
-        .status(400)
-        .json({ message: "A valid editor document is required." });
-      return;
-    }
     const room = await database.room.findUnique({
-      where: { id: getRoomId(request) },
+      where: { id: request.params.roomId },
+      select: { id: true, passwordHash: true },
     });
     if (!room) {
       response.status(404).json({ message: "Room not found." });
       return;
     }
+    const { identity } = request.body;
     if (
       room.passwordHash &&
       !(await canAccessProtectedRoom(
@@ -165,33 +164,17 @@ async function updateDocument(
       response.status(403).json({ message: "Room access was not authorized." });
       return;
     }
-    await database.room.update({
-      where: { id: room.id },
-      data: { document: request.body.document },
-    });
-    response.status(204).end();
-  } catch (error) {
-    next(error);
-  }
-}
-
-async function createCollaborationAccessToken(request: Request, response: Response, next: NextFunction) {
-  try {
-    const room = await database.room.findUnique({ where: { id: getRoomId(request) } });
-    if (!room) {
-      response.status(404).json({ message: "Room not found." });
-      return;
-    }
-    const { identity } = request.body;
-    if (room.passwordHash && !(await canAccessProtectedRoom(request, request.body.password, room.passwordHash))) {
-      response.status(403).json({ message: "Room access was not authorized." });
-      return;
-    }
     const session = await getSession(request);
-    response.json({ token: createCollaborationToken({ roomId: room.id, name: (session?.user.name || identity.name).slice(0, 40), color: identity.color }) });
+    response.json({
+      token: createCollaborationToken({
+        roomId: room.id,
+        name: (session?.user.name || identity.name).slice(0, 40),
+        color: identity.color,
+      }),
+    });
   } catch (error) {
     next(error);
   }
 }
 
-export { createCollaborationAccessToken, createRoom, getRoom, unlockRoom, updateDocument };
+export { createCollaborationAccessToken, createRoom, getRoom, unlockRoom };

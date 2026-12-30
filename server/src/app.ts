@@ -1,6 +1,7 @@
-import { Busy, network, setting } from "./limits.js";
+import { Busy, network } from "./limits.js";
 import { admit, messageBudget } from "./socketLimits.js";
-import "dotenv/config";
+import { env } from "./env.js";
+import { fromNodeHeaders } from "better-auth/node";
 import express from "express";
 import cors from "cors";
 import { createServer } from "node:http";
@@ -12,7 +13,7 @@ import { hocuspocus } from "./features/rooms/collaboration.js";
 const app = express();
 app.use(
   cors({
-    origin: process.env.CLIENT_ORIGIN || "http://localhost:5173",
+    origin: env.CLIENT_ORIGIN,
     credentials: true,
   }),
 );
@@ -26,7 +27,7 @@ app.get("/api/health", (_req, res) => {
 const httpServer = createServer(app);
 const webSocketServer = new WebSocketServer({
   noServer: true,
-  maxPayload: setting("SOCKET_MAX_BYTES", 8 * 1024 * 1024),
+  maxPayload: env.SOCKET_MAX_BYTES,
 });
 
 httpServer.on("upgrade", async (request, socket, head) => {
@@ -60,7 +61,15 @@ httpServer.on("upgrade", async (request, socket, head) => {
     const allow = messageBudget();
     const connection = hocuspocus.handleConnection(
       websocket,
-      request as unknown as Request,
+      new Request(
+        new URL(
+          request.url ?? "/collaboration",
+          env.BETTER_AUTH_URL ?? "http://localhost",
+        ),
+        {
+          headers: fromNodeHeaders(request.headers),
+        },
+      ),
     );
     websocket.on("message", (data) => {
       if (websocket.readyState !== websocket.OPEN) return;
@@ -85,7 +94,7 @@ httpServer.on("upgrade", async (request, socket, head) => {
   });
 });
 
-const port = Number(process.env.PORT) || 3000;
+const port = env.PORT;
 httpServer.listen(port, () => {
   console.log(`Server listening on http://localhost:${port}`);
 });

@@ -1,15 +1,33 @@
+import { z } from "zod";
+import { env } from "../../env.js";
 import { summarySchema, validationMessage } from "../../validation/index.js";
 import { consumeRoomLimit, limits } from "../../limits.js";
 import type { Request, Response } from "express";
 import { prisma } from "../../database/client.js";
 import { verifyCollaborationToken } from "./collaboration.js";
 
+const geminiResponse = z.object({
+  candidates: z
+    .array(
+      z.object({
+        content: z
+          .object({
+            parts: z
+              .array(z.object({ text: z.string().optional() }))
+              .optional(),
+          })
+          .optional(),
+      }),
+    )
+    .optional(),
+});
 
-async function summarizeRoom(request: Request, response: Response) {
+async function summarizeRoom(
+  request: Request<{ roomId: string }, unknown, unknown>,
+  response: Response,
+) {
   response.set("Cache-Control", "no-store");
-  const roomId = Array.isArray(request.params.roomId)
-    ? request.params.roomId[0]
-    : request.params.roomId;
+  const { roomId } = request.params;
   const token = request.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
   try {
     if (!token || verifyCollaborationToken(token).roomId !== roomId)
@@ -26,7 +44,7 @@ async function summarizeRoom(request: Request, response: Response) {
     return;
   }
   const { text } = result.data;
-  if (!process.env.GEMINI_API_KEY) {
+  if (!env.GEMINI_API_KEY) {
     response
       .status(503)
       .json({ message: "AI summaries are not configured on this server." });
@@ -42,14 +60,14 @@ async function summarizeRoom(request: Request, response: Response) {
       response.status(404).json({ message: "Room not found." });
       return;
     }
-    const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+    const model = env.GEMINI_MODEL;
     const result = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-goog-api-key": process.env.GEMINI_API_KEY,
+          "x-goog-api-key": env.GEMINI_API_KEY,
         },
         signal: AbortSignal.timeout(30_000),
         body: JSON.stringify({
@@ -74,10 +92,8 @@ async function summarizeRoom(request: Request, response: Response) {
       });
       return;
     }
-    const data = (await result.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const summary = data.candidates?.[0]?.content?.parts
+    const data = geminiResponse.safeParse(await result.json());
+    const summary = data.data?.candidates?.[0]?.content?.parts
       ?.map((part) => part.text || "")
       .join("")
       .trim();

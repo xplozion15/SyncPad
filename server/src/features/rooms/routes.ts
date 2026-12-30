@@ -31,22 +31,19 @@ roomsRouter.param("roomId", (req, res, next, value) => {
 roomsRouter.post(
   "/",
   roomGuard(limits.create),
-  validateBody(createRoomSchema),
-  createRoom,
+  validateBody(createRoomSchema, createRoom),
 );
 roomsRouter.get("/:roomId", roomGuard(limits.lookup), getRoom);
 roomsRouter.post(
   "/:roomId/access",
   roomGuard(limits.access),
-  validateBody(unlockRoomSchema),
-  unlockRoom,
+  validateBody(unlockRoomSchema, unlockRoom),
 );
 roomsRouter.post("/:roomId/summarize", summarizeRoom);
 roomsRouter.post(
   "/:roomId/collaboration-token",
   roomGuard(limits.token),
-  validateBody(tokenSchema),
-  createCollaborationAccessToken,
+  validateBody(tokenSchema, createCollaborationAccessToken),
 );
 roomsRouter.use(limitError);
 

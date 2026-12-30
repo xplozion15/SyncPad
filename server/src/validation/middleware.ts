@@ -2,7 +2,11 @@ import type { RequestHandler } from "express";
 import type { ZodType } from "zod";
 import { validationMessage } from "./index.js";
 
-export function validateBody(schema: ZodType): RequestHandler {
+// Bind parsing and dispatch so handlers receive the schema's output type.
+export function validateBody<Body, Params = Record<string, string>>(
+  schema: ZodType<Body>,
+  handler?: RequestHandler<Params, unknown, NoInfer<Body>>,
+): RequestHandler<Params, unknown, Body> {
   return (req, res, next) => {
     const result = schema.safeParse(req.body);
     if (!result.success) {
@@ -10,6 +14,7 @@ export function validateBody(schema: ZodType): RequestHandler {
       return;
     }
     req.body = result.data;
-    next();
+    if (handler) return handler(req, res, next);
+    return next();
   };
 }

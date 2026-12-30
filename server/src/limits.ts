@@ -1,4 +1,4 @@
-import "dotenv/config";
+import { env } from "./env.js";
 import type { IncomingMessage } from "node:http";
 import type { RequestHandler, ErrorRequestHandler } from "express";
 import ipaddr from "ipaddr.js";
@@ -10,19 +10,8 @@ import {
 } from "rate-limiter-flexible";
 import { getSession } from "./features/rooms/middleware.js";
 
-export function setting(name: string, fallback: number, min = 1) {
-  const value = Number(process.env[name] ?? fallback);
-  if (!Number.isSafeInteger(value) || value < min)
-    throw new Error(`Invalid ${name}`);
-  return value;
-}
-
-const hops = setting(
-  "TRUST_PROXY_HOPS",
-  process.env.RENDER === "true" ? 1 : 0,
-  0,
-);
 export function network(req: IncomingMessage) {
+  const hops = env.TRUST_PROXY_HOPS;
   const forwarded = req.headers["x-forwarded-for"]?.toString().split(",");
   const remote = req.socket.remoteAddress;
   const address = (hops && forwarded?.at(-hops)?.trim()) || remote;
@@ -33,15 +22,9 @@ export function network(req: IncomingMessage) {
     : ip.toString();
 }
 
-if (
-  !process.env.REDIS_URL &&
-  (process.env.NODE_ENV === "production" || process.env.RENDER === "true")
-) {
-  throw new Error("Set REDIS_URL for rate limiting in production.");
-}
-export const redis = process.env.REDIS_URL
+export const redis = env.REDIS_URL
   ? createClient({
-      url: process.env.REDIS_URL,
+      url: env.REDIS_URL,
       disableOfflineQueue: true,
     })
   : undefined;
@@ -60,7 +43,7 @@ function limiter(
 ) {
   const options = {
     keyPrefix: "syncpad:" + name,
-    points: setting("LIMIT_" + name, points),
+    points,
     duration,
     blockDuration,
   };
@@ -75,14 +58,14 @@ function limiter(
 }
 
 export const limits = {
-  create: limiter("CREATE", 10),
-  lookup: limiter("LOOKUP", 120),
-  access: limiter("ACCESS", 30),
-  token: limiter("TOKEN", 60),
-  summary: limiter("SUMMARY", 5),
-  network: limiter("ROOM_NETWORK", 600),
-  password: limiter("PASSWORD", 5, 300, 300),
-  socket: limiter("SOCKET", 60),
+  create: limiter("CREATE", env.LIMIT_CREATE),
+  lookup: limiter("LOOKUP", env.LIMIT_LOOKUP),
+  access: limiter("ACCESS", env.LIMIT_ACCESS),
+  token: limiter("TOKEN", env.LIMIT_TOKEN),
+  summary: limiter("SUMMARY", env.LIMIT_SUMMARY),
+  network: limiter("ROOM_NETWORK", env.LIMIT_ROOM_NETWORK),
+  password: limiter("PASSWORD", env.LIMIT_PASSWORD, 300, 300),
+  socket: limiter("SOCKET", env.LIMIT_SOCKET),
 };
 
 export class Busy extends Error {

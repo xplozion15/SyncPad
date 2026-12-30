@@ -37,7 +37,7 @@ function HomePage() {
     }
     setCreating(true);
     try {
-      const room = await createRoom(parsed.data.title ?? "", parsed.data.password);
+      const room = await createRoom(parsed.data);
       navigate(room.path);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create room.");

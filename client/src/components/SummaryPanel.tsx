@@ -1,4 +1,4 @@
-import { summarySchema, validationMessage } from "../validation";
+import { summarySchema, validationMessage, type Collaborator } from "../validation";
 import type { Editor } from "@tiptap/react";
 import { useEffect, useState } from "react";
 import { Copy, Info, Sparkles, X } from "lucide-react";
@@ -7,8 +7,8 @@ import { getCollaborationToken, summarizeRoom } from "../lib/rooms";
 type Props = {
   editor: Editor;
   roomId: string;
-  identity: { name: string; color: string };
-  password?: string;
+  identity: Collaborator;
+  password: string | undefined;
   synced: boolean;
   onClose: () => void;
 };

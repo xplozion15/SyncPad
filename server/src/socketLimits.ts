@@ -1,10 +1,11 @@
+import { env } from "./env.js";
 import { randomUUID } from "node:crypto";
 import type { WebSocket } from "ws";
-import { Busy, checked, limits, redis, setting } from "./limits.js";
+import { Busy, checked, limits, redis } from "./limits.js";
 
-const concurrent = setting("LIMIT_CONCURRENT", 30);
-const rate = setting("LIMIT_MESSAGES", 100);
-const capacity = setting("LIMIT_BURST", 200);
+const concurrent = env.LIMIT_CONCURRENT;
+const rate = env.LIMIT_MESSAGES;
+const capacity = env.LIMIT_BURST;
 const local = new Map<string, number>();
 
 // A socket never moves between workers. Keep this hot path synchronous.
