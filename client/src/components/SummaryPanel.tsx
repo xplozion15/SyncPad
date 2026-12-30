@@ -1,3 +1,4 @@
+import { summarySchema, validationMessage } from "../validation";
 import type { Editor } from "@tiptap/react";
 import { useEffect, useState } from "react";
 import { Copy, Info, Sparkles, X } from "lucide-react";
@@ -28,9 +29,12 @@ function SummaryPanel({ editor, roomId, identity, password, synced, onClose }: P
   }, [editor]);
 
   async function generate() {
-    const text = editor.getText();
-    if (!text.trim()) { setError("Add some text before generating a summary."); return; }
-    if (text.length > 30_000) { setError("This document exceeds the 30,000-character summary limit."); return; }
+    const parsed = summarySchema.safeParse({ text: editor.getText() });
+    if (!parsed.success) {
+      setError(validationMessage(parsed.error));
+      return;
+    }
+    const { text } = parsed.data;
     setLoading(true);
     setError("");
     setCopied(false);

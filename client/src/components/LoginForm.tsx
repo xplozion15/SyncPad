@@ -1,3 +1,4 @@
+import { signInSchema, validationMessage } from "../validation";
 import { useState, type SubmitEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { authClient } from "../lib/auth-client";
@@ -13,12 +14,14 @@ function LoginForm() {
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    const parsed = signInSchema.safeParse(form);
+    if (!parsed.success) {
+      setError(validationMessage(parsed.error));
+      return;
+    }
     setPending(true);
     try {
-      const result = await authClient.signIn.email({
-        email: form.email,
-        password: form.password,
-      });
+      const result = await authClient.signIn.email(parsed.data);
       if (result.error)
         setError(result.error.message || "Something went wrong.");
       else navigate(searchParams.get("returnTo") || "/");
@@ -31,7 +34,7 @@ function LoginForm() {
 
   return (
     <AuthCard title="Welcome back" description="Sign in to continue to SyncPad.">
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form noValidate onSubmit={handleSubmit} className="space-y-5">
         <label className="block text-sm font-medium">
           Email
           <input

@@ -1,9 +1,10 @@
+import { Busy, checked, limits } from "../../limits.js";
 import argon2 from "argon2";
 import { Prisma } from "@prisma/client";
 import { v7 as uuidv7 } from "uuid";
 import type { NextFunction, Request, Response } from "express";
 import { prisma as database } from "../../database/client.js";
-import { canAccessProtectedRoom, getSession } from "./middleware.js";
+import { getSession } from "./middleware.js";
 import { createCollaborationToken } from "./collaboration.js";
 
 const emptyDocument = { type: "doc", content: [{ type: "paragraph" }] };
@@ -18,18 +19,36 @@ function getRoomId(request: Request) {
     : request.params.roomId;
 }
 
+async function canAccessProtectedRoom(
+  request: Request,
+  password: unknown,
+  hash: string,
+) {
+  const session = await getSession(request);
+  if (!session || typeof password !== "string") return false;
+  // Both unlock and token issuance verify the same room password.
+  const key = JSON.stringify([session.user.id, getRoomId(request)]);
+  const bucket = limits.password;
+  const previous = await checked(bucket.get(key));
+  if (previous && previous.remainingPoints === 0)
+    throw new Busy(Math.max(1, Math.ceil(previous.msBeforeNext / 1000)));
+  if (await argon2.verify(hash, password)) return true;
+  const result = await checked(bucket.consume(key));
+  if (!result.remainingPoints) {
+    await checked(bucket.block(key, 300));
+    throw new Busy(300);
+  }
+  return false;
+}
+
 async function createRoom(
   request: Request,
   response: Response,
   next: NextFunction,
 ) {
   try {
-    const title =
-      typeof request.body.title === "string"
-        ? request.body.title.trim() || null
-        : null;
-    const password =
-      typeof request.body.password === "string" ? request.body.password : null;
+    const title = request.body.title || null;
+    const password = request.body.password;
     const session = password ? await getSession(request) : null;
 
     if (password && !session) {
@@ -163,17 +182,13 @@ async function createCollaborationAccessToken(request: Request, response: Respon
       response.status(404).json({ message: "Room not found." });
       return;
     }
-    const identity = request.body?.identity;
-    if (!identity || typeof identity.name !== "string" || !identity.name.trim() || typeof identity.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(identity.color)) {
-      response.status(400).json({ message: "A collaborator name and color are required." });
-      return;
-    }
+    const { identity } = request.body;
     if (room.passwordHash && !(await canAccessProtectedRoom(request, request.body.password, room.passwordHash))) {
       response.status(403).json({ message: "Room access was not authorized." });
       return;
     }
     const session = await getSession(request);
-    response.json({ token: createCollaborationToken({ roomId: room.id, name: (session?.user.name || identity.name.trim()).slice(0, 40), color: identity.color }) });
+    response.json({ token: createCollaborationToken({ roomId: room.id, name: (session?.user.name || identity.name).slice(0, 40), color: identity.color }) });
   } catch (error) {
     next(error);
   }

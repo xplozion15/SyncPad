@@ -1,3 +1,4 @@
+import { createRoomSchema, validationMessage } from "../validation";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { authClient } from "../lib/auth-client";
@@ -22,13 +23,21 @@ function HomePage() {
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    const parsed = createRoomSchema.safeParse({
+      title,
+      password: isProtected ? password : undefined,
+    });
+    if (!parsed.success) {
+      setError(validationMessage(parsed.error));
+      return;
+    }
     if (isProtected && !session) {
       navigate("/sign-in?returnTo=/");
       return;
     }
     setCreating(true);
     try {
-      const room = await createRoom(title, isProtected ? password : undefined);
+      const room = await createRoom(parsed.data.title ?? "", parsed.data.password);
       navigate(room.path);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create room.");
@@ -39,15 +48,10 @@ function HomePage() {
 
   async function handleJoin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const roomId = joinRoomId.trim();
-    if (!roomId) {
-      setJoinError("Enter a room ID.");
-      return;
-    }
     setJoinError("");
     setJoining(true);
     try {
-      await getRoom(roomId);
+      const { id: roomId } = await getRoom(joinRoomId);
       navigate(`/room/${encodeURIComponent(roomId)}`);
     } catch (cause) {
       setJoinError(cause instanceof TypeError ? "Could not reach the server. Please try again." : cause instanceof Error ? cause.message : "Could not find the room.");
@@ -96,7 +100,7 @@ function HomePage() {
           </div>
 
           {activePanel === "create" ? (
-            <form
+            <form noValidate
               onSubmit={handleCreate}
               className="space-y-5"
             >
@@ -147,7 +151,7 @@ function HomePage() {
                     id="room-password"
                     className="w-full rounded-md border border-(--border) bg-(--bg) px-3 py-2.5 text-sm outline-none placeholder:text-(--muted) focus:border-(--fg)"
                     type="password"
-                    placeholder="Choose a password"
+                    placeholder="8–128 characters"
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                     required={isProtected}
@@ -164,7 +168,7 @@ function HomePage() {
               </button>
             </form>
           ) : (
-            <form
+            <form noValidate
               onSubmit={handleJoin}
               className="space-y-5"
             >

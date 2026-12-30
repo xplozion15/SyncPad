@@ -1,3 +1,4 @@
+import { unlockRoomSchema, validationMessage } from "../validation";
 import type { FormEvent } from "react";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -85,8 +86,14 @@ function RoomPage() {
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    const parsed = unlockRoomSchema.safeParse({ password });
+    if (!parsed.success) {
+      setError(validationMessage(parsed.error));
+      return;
+    }
+    if (!room) return;
     try {
-      setDocument((await unlockRoom(roomId, password)).document);
+      setDocument((await unlockRoom(room.id, parsed.data.password)).document);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open room.");
     }
@@ -105,7 +112,7 @@ function RoomPage() {
         <p className="mt-2 text-sm text-(--muted)">
           Sign in and enter the room password to continue.
         </p>
-        <form className="mt-6 space-y-4" onSubmit={handleUnlock}>
+        <form noValidate className="mt-6 space-y-4" onSubmit={handleUnlock}>
           <input
             className="w-full rounded-md border border-(--border) bg-(--bg) px-3 py-2.5"
             type="password"
@@ -135,10 +142,10 @@ function RoomPage() {
         <h1 className="min-w-0 wrap-anywhere text-3xl font-semibold">
           {room.title || "Untitled room"}
         </h1>
-        <CopyRoomId key={roomId} roomId={roomId} />
+        <CopyRoomId key={room.id} roomId={room.id} />
       </div>
       <RoomEditor
-        roomId={roomId}
+        roomId={room.id}
         title={room.title}
         document={document!}
         password={room.protected ? password : undefined}

@@ -9,7 +9,7 @@ import type { JSONContent } from "@tiptap/react";
 import type { Content } from "pdfmake/interfaces";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
-import { getCollaborationToken } from "../lib/rooms";
+import { getCollaborationToken, RetryLater } from "../lib/rooms";
 import { SummaryPanel } from "./SummaryPanel";
 
 type RoomEditorProps = {
@@ -51,13 +51,52 @@ function RoomEditor({ roomId, title, document, password, userName }: RoomEditorP
     [roomId, userName],
   );
   const ydoc = useMemo(() => new Y.Doc(), [roomId]);
-  const provider = useMemo(
-    () =>
-      new HocuspocusProvider({
+  const [cooldown, setCooldown] = useState("");
+  const provider = useMemo(() => {
+    let timer: number | undefined;
+    let destroyed = false;
+    function pause(seconds: number, limited: boolean) {
+      if (destroyed) return;
+      connection.disconnect();
+      window.clearInterval(timer);
+      const until = Date.now() + seconds * 1000;
+      function tick() {
+        const left = Math.ceil((until - Date.now()) / 1000);
+        if (left > 0) {
+          setCooldown(`${limited ? "Rate limited" : "Service unavailable"}. Reconnecting in ${left}s`);
+          return;
+        }
+        window.clearInterval(timer);
+        setCooldown("");
+        void connection.connect();
+      }
+      timer = window.setInterval(tick, 1000);
+      tick();
+    }
+    const connection = new HocuspocusProvider({
         url: websocketUrl(),
         name: roomId,
         document: ydoc,
-        token: async () => (await getCollaborationToken(roomId, identity, passwordRef.current)).token,
+        token: async () => {
+          try {
+            return (await getCollaborationToken(roomId, identity, passwordRef.current)).token;
+          } catch (error) {
+            if (error instanceof RetryLater) pause(error.seconds, error.limited);
+            throw error;
+          }
+        },
+        onDisconnect: ({ event }) => {
+          if (event.code === 4429 || event.code === 1013) {
+            pause(Number(event.reason) || 5, event.code === 4429);
+          } else if (event.code === 1009) {
+            connection.disconnect();
+            setCooldown("Update too large to sync. Copy your edits before leaving.");
+          }
+        },
+        onDestroy: () => {
+          destroyed = true;
+          window.clearInterval(timer);
+        },
         onStatus: ({ status: nextStatus }) => { setStatus(nextStatus === "connected" ? "Syncing…" : "Connecting…"); if (nextStatus !== "connected") setSynced(false); },
         onSynced: ({ state }) => { setSynced(state); if (state) setStatus("Live"); },
         onAuthenticationFailed: ({ reason }) => setStatus(`Connection rejected: ${reason}`),
@@ -67,9 +106,9 @@ function RoomEditor({ roomId, title, document, password, userName }: RoomEditorP
             .filter((user): user is Collaborator => Boolean(user) && typeof user.name === "string" && typeof user.color === "string");
           setCollaborators(people.slice(0, 10));
         },
-      }),
-    [identity, roomId, ydoc],
-  );
+      });
+    return connection;
+  }, [identity, roomId, ydoc]);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ undoRedo: false }),
@@ -140,7 +179,7 @@ function RoomEditor({ roomId, title, document, password, userName }: RoomEditorP
           {collaborators.length > 0 && <div className="flex -space-x-1.5" aria-label={`${collaborators.length} active collaborators`}>
             {collaborators.map((collaborator, index) => <span key={`${collaborator.name}-${index}`} className="h-5 w-5 rounded-full border-2 border-(--surface)" style={{ backgroundColor: collaborator.color }} title={collaborator.name} />)}
           </div>}
-          <span className="text-xs text-(--muted)" role="status">{status}</span>
+          <span className="text-xs text-(--muted)" role="status">{cooldown || status}</span>
         </div>
       </div>
       {exportError && <p role="alert" className="px-4 pt-3 text-sm text-red-600 dark:text-red-400">{exportError}</p>}

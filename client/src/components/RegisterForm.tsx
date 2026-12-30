@@ -1,3 +1,4 @@
+import { signUpSchema, validationMessage } from "../validation";
 import { useState, type SubmitEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { authClient } from "../lib/auth-client";
@@ -18,14 +19,14 @@ function RegisterForm() {
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    const parsed = signUpSchema.safeParse(form);
+    if (!parsed.success) {
+      setError(validationMessage(parsed.error));
+      return;
+    }
     setPending(true);
     try {
-      const result = await authClient.signUp.email({
-        name: form.name,
-        lastName: form.lastName,
-        email: form.email,
-        password: form.password,
-      });
+      const result = await authClient.signUp.email(parsed.data);
       if (result.error)
         setError(result.error.message || "Something went wrong.");
       else navigate(searchParams.get("returnTo") || "/");
@@ -38,7 +39,7 @@ function RegisterForm() {
 
   return (
     <AuthCard title="Create an account" description="Join SyncPad and start writing together.">
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form noValidate onSubmit={handleSubmit} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
         <label className="block text-sm font-medium">
           First name

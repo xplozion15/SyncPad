@@ -1,11 +1,9 @@
+import { summarySchema, validationMessage } from "../../validation/index.js";
+import { consumeRoomLimit, limits } from "../../limits.js";
 import type { Request, Response } from "express";
 import { prisma } from "../../database/client.js";
 import { verifyCollaborationToken } from "./collaboration.js";
 
-const maxDocumentLength = 30_000;
-const requestWindowMs = 60_000;
-const maxRequests = 5;
-const requests = new Map<string, { count: number; expiresAt: number }>();
 
 async function summarizeRoom(request: Request, response: Response) {
   response.set("Cache-Control", "no-store");
@@ -22,43 +20,19 @@ async function summarizeRoom(request: Request, response: Response) {
       .json({ message: "Room access expired. Please try again." });
     return;
   }
-  const text = request.body?.text;
-  if (
-    typeof text !== "string" ||
-    !text.trim() ||
-    text.length > maxDocumentLength
-  ) {
-    response.status(400).json({
-      message: `Provide document text of up to ${maxDocumentLength.toLocaleString()} characters.`,
-    });
+  const result = summarySchema.safeParse(request.body);
+  if (!result.success) {
+    response.status(400).json({ message: validationMessage(result.error) });
     return;
   }
+  const { text } = result.data;
   if (!process.env.GEMINI_API_KEY) {
     response
       .status(503)
       .json({ message: "AI summaries are not configured on this server." });
     return;
   }
-  const now = Date.now();
-  for (const [key, entry] of requests)
-    if (entry.expiresAt <= now) requests.delete(key);
-  const ip = request.ip || request.socket.remoteAddress || "unknown";
-  const entry = requests.get(ip) || {
-    count: 0,
-    expiresAt: now + requestWindowMs,
-  };
-  if (entry.count >= maxRequests) {
-    response.set(
-      "Retry-After",
-      String(Math.ceil((entry.expiresAt - now) / 1000)),
-    );
-    response.status(429).json({
-      message: "Too many summary requests. Please try again shortly.",
-    });
-    return;
-  }
-  entry.count += 1;
-  requests.set(ip, entry);
+  await consumeRoomLimit(request, limits.summary);
   try {
     const room = await prisma.room.findUnique({
       where: { id: roomId },

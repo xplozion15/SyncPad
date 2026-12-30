@@ -1,4 +1,11 @@
+import { roomIdSchema, tokenSchema, validationMessage } from "../validation";
 const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000";
+
+export class RetryLater extends Error {
+  constructor(message: string, readonly seconds: number, readonly limited: boolean) {
+    super(message);
+  }
+}
 
 type RoomDetails = {
   id: string;
@@ -16,7 +23,11 @@ async function roomRequest<T>(path: string, options?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as {
       message?: string;
+      retryAfter?: number;
     } | null;
+    if (body?.retryAfter && (response.status === 429 || response.status === 503)) {
+      throw new RetryLater(body.message || "Try again later.", body.retryAfter, response.status === 429);
+    }
     throw new Error(body?.message || "Something went wrong.");
   }
   return response.status === 204
@@ -24,8 +35,10 @@ async function roomRequest<T>(path: string, options?: RequestInit): Promise<T> {
     : (response.json() as Promise<T>);
 }
 
-function getRoom(roomId: string) {
-  return roomRequest<RoomDetails>(`/api/rooms/${encodeURIComponent(roomId)}`);
+async function getRoom(roomId: string) {
+  const parsed = roomIdSchema.safeParse(roomId);
+  if (!parsed.success) throw new Error(validationMessage(parsed.error));
+  return roomRequest<RoomDetails>(`/api/rooms/${encodeURIComponent(parsed.data)}`);
 }
 
 function unlockRoom(roomId: string, password: string) {
@@ -49,10 +62,12 @@ function saveDocument(
   });
 }
 
-function getCollaborationToken(roomId: string, identity: { name: string; color: string }, password?: string) {
+async function getCollaborationToken(roomId: string, identity: { name: string; color: string }, password?: string) {
+  const parsed = tokenSchema.safeParse({ identity, password });
+  if (!parsed.success) throw new Error(validationMessage(parsed.error));
   return roomRequest<{ token: string }>(`/api/rooms/${roomId}/collaboration-token`, {
     method: "POST",
-    body: JSON.stringify({ identity, password }),
+    body: JSON.stringify(parsed.data),
   });
 }
 
