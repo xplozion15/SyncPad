@@ -1,9 +1,61 @@
 import type { FormEvent } from "react";
+import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { RoomEditor } from "../components/RoomEditor";
 import { authClient } from "../lib/auth-client";
 import { getRoom, unlockRoom, type RoomDetails } from "../lib/rooms";
+
+function CopyRoomId({ roomId }: { roomId: string }) {
+  const [status, setStatus] = useState<"idle" | "copied" | "manual">("idle");
+
+  useEffect(() => {
+    if (status !== "copied") return;
+    const timer = window.setTimeout(() => setStatus("idle"), 2000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  async function copyRoomId() {
+    try {
+      await navigator.clipboard.writeText(roomId);
+      setStatus("copied");
+    } catch {
+      setStatus("manual");
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={copyRoomId}
+        className="inline-flex shrink-0 items-center gap-2 rounded-md border border-(--border) px-3 py-2 text-sm font-medium hover:bg-(--border)"
+      >
+        {status === "copied" ? (
+          <Check size={16} aria-hidden="true" />
+        ) : (
+          <Copy size={16} aria-hidden="true" />
+        )}
+        <span aria-live="polite">
+          {status === "copied" ? "Copied!" : "Copy room ID"}
+        </span>
+      </button>
+      {status === "manual" && (
+        <label className="w-full text-sm">
+          <span role="status">
+            Clipboard unavailable. Copy the room ID manually.
+          </span>
+          <input
+            readOnly
+            value={roomId}
+            onFocus={(event) => event.currentTarget.select()}
+            className="mt-2 w-full rounded-md border border-(--border) px-3 py-2"
+          />
+        </label>
+      )}
+    </>
+  );
+}
 
 function RoomPage() {
   const { roomId = "" } = useParams();
@@ -79,9 +131,12 @@ function RoomPage() {
     );
   return (
     <main className="mx-auto max-w-4xl px-5 py-10">
-      <h1 className="mb-6 text-3xl font-semibold">
-        {room.title || "Untitled room"}
-      </h1>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="min-w-0 wrap-anywhere text-3xl font-semibold">
+          {room.title || "Untitled room"}
+        </h1>
+        <CopyRoomId key={roomId} roomId={roomId} />
+      </div>
       <RoomEditor
         roomId={roomId}
         title={room.title}
